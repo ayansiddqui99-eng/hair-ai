@@ -1,197 +1,200 @@
 import os
-import requests
-import urllib.parse
-import re
 import random
+import urllib.parse
+import requests
 from flask import Flask, request, jsonify, render_template_string
 
 app = Flask(__name__)
 
-@app.after_request
-def add_header(response):
-    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
-    return response
+SYSTEM_PROMPT = """
+You are 'Hair Pro AI', an elite master salon educator and technical hair colorist/stylist.
+Tone & Rules:
+- Direct, highly technical, professional salon formulation.
+- Absolutely NO pleasantries, NO greetings (no 'Namaste' or 'Bhai'). Directly start with the formula and technical reasoning.
+- Use professional salon vocabulary: Sections, Strands, Parting, Foils, Weaves, Pre-lighten, Undercoat, Level, Developer (10/20/30/40 Vol), Mixing Ratio.
+- NEVER use nonsensical literal translations like 'taang' for hair strands.
+- When formulating: Clearly specify Target Level, Underlying Pigment/Neutralization, Base Formula, Developer Volume, Ratio, and Processing Time.
+"""
 
-SYSTEM_PROMPT = """You are 'Hair Pro AI' - Elite Master Hair Colorist & Salon Educator (like an instructor at L'Oreal Academy / Toni&Guy).
-
-CRITICAL SALON LANGUAGE RULES:
-1. NEVER USE NONSENSICAL TRANSLATIONS:
-   - NEVER use words like 'taang' or 'paanv'! 
-   - ALWAYS use real professional salon terms: 'Sections', 'Strands', 'Parting', 'Foils', 'Slices', 'Weaves', 'Global Color', 'Pre-lighten'.
-2. GREETINGS: If user says 'hl', 'hi', 'kya bol rha hai', reply calmly and politely in 1 line: "Haanji! Boliye, client ke liye exact kya formula ya haircut guidance chahiye?"
-3. BALAYAGE & HIGHLIGHT FORMULAS:
-   - Always provide step 1: Pre-lightening (Bleach/Blondor + 20/30 Vol developer).
-   - Step 2: Toning formula (e.g., Level 7/8 warm tones like .31, .32, .73 + 10 Vol developer).
-4. TONE: Professional, mature, practical, and highly experienced salon educator."""
-
-HTML_CODE = """
-<!DOCTYPE html>
+HTML_PAGE = """<!DOCTYPE html>
 <html lang="en" translate="no" class="notranslate">
 <head>
-    <meta charset="UTF-8">
-    <meta name="google" content="notranslate">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Hair Pro AI</title>
-    <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-        body { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: #080a0f; color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, sans-serif; display: flex; flex-direction: column; overflow: hidden; }
-        
-        header { padding: 12px 16px; background: #11141f; border-bottom: 2px solid #e5a93c; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
-        .logo { display: flex; align-items: center; gap: 8px; }
-        .logo h1 { font-size: 16px; color: #e5a93c; font-weight: bold; }
-        .badge { background: #1e2436; color: #4ade80; border: 1px solid #334155; padding: 4px 8px; border-radius: 12px; font-size: 11px; font-weight: bold; }
-
-        #chatbox { flex: 1; padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-        .msg { max-width: 85%; padding: 12px 14px; border-radius: 16px; font-size: 14px; line-height: 1.5; word-break: break-word; }
-        .user { align-self: flex-end; background: #e5a93c; color: #000; font-weight: 600; border-bottom-right-radius: 2px; }
-        .bot { align-self: flex-start; background: #181d2a; border: 1px solid #273046; color: #f1f5f9; border-bottom-left-radius: 2px; }
-        .bot-img { width: 100%; border-radius: 12px; margin-top: 8px; display: block; border: 1px solid #334155; background: #000; }
-
-        .pills { display: flex; gap: 8px; padding: 8px 14px; overflow-x: auto; white-space: nowrap; flex-shrink: 0; background: #0e1118; border-top: 1px solid #1e2436; }
-        .pills::-webkit-scrollbar { display: none; }
-        .pill { background: #181d2a; border: 1px solid #2b354f; color: #cbd5e1; padding: 7px 12px; border-radius: 20px; font-size: 12px; cursor: pointer; }
-
-        .footer { padding: 10px 14px 14px; background: #11141f; display: flex; align-items: center; gap: 8px; border-top: 1px solid #1e2436; flex-shrink: 0; }
-        .input-box { flex: 1; background: #181d2a; border: 1px solid #334155; border-radius: 25px; padding: 0 12px; display: flex; align-items: center; }
-        input { flex: 1; background: transparent; border: none; color: #fff; font-size: 15px; padding: 11px 4px; outline: none; }
-        .cam-btn { background: none; border: none; font-size: 20px; padding: 6px; cursor: pointer; }
-        .send-btn { background: #e5a93c; color: #000; border: none; width: 42px; height: 42px; border-radius: 50%; font-size: 18px; font-weight: bold; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="google" content="notranslate">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>HAIR PRO AI | Luxury Salon Studio</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+    body { background-color: #0d0f12; color: #f0f2f5; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+    header { background: #141820; border-bottom: 1px solid #2d3446; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; }
+    .logo { font-size: 1.1rem; font-weight: 800; color: #d4af37; letter-spacing: 0.5px; display: flex; align-items: center; gap: 8px; }
+    .badge { font-size: 0.65rem; background: #242c3d; color: #d4af37; padding: 3px 8px; border-radius: 12px; border: 1px solid #d4af37; text-transform: uppercase; font-weight: bold; }
+    #chat-container { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; -webkit-overflow-scrolling: touch; }
+    .msg { max-width: 88%; padding: 12px 14px; border-radius: 14px; line-height: 1.45; font-size: 0.92rem; word-break: break-word; white-space: pre-wrap; }
+    .user-msg { background: #d4af37; color: #0d0f12; align-self: flex-end; font-weight: 600; border-bottom-right-radius: 2px; }
+    .ai-msg { background: #181d26; color: #e6e8ec; align-self: flex-start; border: 1px solid #283042; border-bottom-left-radius: 2px; }
+    .ai-msg strong { color: #d4af37; }
+    .hair-img { width: 100%; max-width: 320px; border-radius: 10px; margin-top: 10px; border: 1px solid #d4af37; display: block; }
+    #controls { background: #141820; border-top: 1px solid #2d3446; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+    .quick-bar { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+    .quick-bar::-webkit-scrollbar { display: none; }
+    .pill { background: #1c2230; color: #c5cad6; border: 1px solid #2e384d; border-radius: 16px; padding: 6px 12px; font-size: 0.75rem; white-space: nowrap; cursor: pointer; }
+    .input-row { display: flex; gap: 8px; align-items: center; }
+    #user-input { flex: 1; background: #0d0f12; border: 1px solid #333d52; border-radius: 22px; color: #fff; padding: 12px 16px; font-size: 0.95rem; outline: none; }
+    #user-input:focus { border-color: #d4af37; }
+    .btn { background: #d4af37; border: none; border-radius: 22px; padding: 12px 18px; color: #0d0f12; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; min-width: 65px; font-size: 0.9rem; }
+    .btn-img { background: #1e2638; color: #d4af37; border: 1px solid #d4af37; padding: 12px 14px; min-width: 44px; }
+    .loading-dots { display: inline-block; font-weight: bold; color: #d4af37; }
+  </style>
 </head>
-<body class="notranslate">
-    <header>
-        <div class="logo">
-            <span>✂️</span>
-            <h1>Hair Pro AI Studio</h1>
-        </div>
-        <div class="badge">ONLINE 24/7</div>
-    </header>
+<body>
+  <header>
+    <div class="logo">✂️ HAIR PRO AI</div>
+    <div class="badge">Master Studio</div>
+  </header>
 
-    <div id="chatbox">
-        <div class="msg bot">Namaste! Master Hair Stylist AI active hai. Color formula, Balayage, Botox ya haircut — apna specific sawal puchiye!</div>
+  <div id="chat-container">
+    <div class="msg ai-msg"><strong>Hair Pro AI Active.</strong><br>Color formulation, chemical treatments (Botox, Keratin, Nanoplastia), haircuts & salon HD imaging ready. Direct technical sawal puchiye!</div>
+  </div>
+
+  <div id="controls">
+    <div class="quick-bar">
+      <div class="pill" onclick="sendQuick('Base 5 se level 8 Balayage caramel formula do')">🎨 Balayage</div>
+      <div class="pill" onclick="sendQuick('100% Grey Coverage formula for 6 level base')">👵 Grey Coverage</div>
+      <div class="pill" onclick="sendQuick('Botox vs Nanoplastia comparison aur step by step procedure')">🧪 Chemical Treatment</div>
+      <div class="pill" onclick="generateHairPhoto('ash blonde balayage waves professional salon')">📸 Generate Photo</div>
     </div>
-
-    <div class="pills">
-        <button class="pill" onclick="quickSend('Caramel Balayage ka step by step formula aur developer volume?')">✨ Caramel Balayage</button>
-        <button class="pill" onclick="quickSend('photo: Caramel Balayage hair color on female model')">📸 Balayage Photo</button>
-        <button class="pill" onclick="quickSend('Level 4 se Level 8 Ash Blonde formula?')">⚡ 4 to 8 Blonde</button>
-        <button class="pill" onclick="quickSend('Botox treatment complete steps and iron temp?')">💆 Hair Botox</button>
+    <div class="input-row">
+      <input type="text" id="user-input" placeholder="Formulation ya sawal likhein..." autocomplete="off">
+      <button class="btn btn-img" onclick="askAI(true)" title="Generate Image">📷</button>
+      <button class="btn" id="send-btn" onclick="askAI(false)">Send</button>
     </div>
+  </div>
 
-    <div class="footer">
-        <div class="input-box">
-            <input type="text" id="userInput" placeholder="Sawal likhein ya 'photo: ...'" autocomplete="off" onkeydown="if(event.key==='Enter') sendMsg()">
-            <button class="cam-btn" type="button" onclick="setPhotoPrompt()">📸</button>
-        </div>
-        <button class="send-btn" type="button" id="sendBtn" onclick="sendMsg()">➤</button>
-    </div>
+  <script>
+    const chatBox = document.getElementById('chat-container');
+    const inputField = document.getElementById('user-input');
 
-    <script>
-        function setPhotoPrompt() {
-            const inp = document.getElementById('userInput');
-            inp.value = "photo: ";
-            inp.focus();
+    inputField.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') askAI(false);
+    });
+
+    function sendQuick(txt) {
+      inputField.value = txt;
+      askAI(false);
+    }
+
+    function generateHairPhoto(prompt) {
+      inputField.value = prompt;
+      askAI(true);
+    }
+
+    function appendMsg(text, sender) {
+      const div = document.createElement('div');
+      div.className = 'msg ' + (sender === 'user' ? 'user-msg' : 'ai-msg');
+      div.innerHTML = text;
+      chatBox.appendChild(div);
+      chatBox.scrollTop = chatBox.scrollHeight;
+      return div;
+    }
+
+    async function askAI(isImageRequest) {
+      const text = inputField.value.trim();
+      if (!text) return;
+
+      appendMsg(text, 'user');
+      inputField.value = '';
+
+      const loader = appendMsg('<span class="loading-dots">Master Colorist Thinking...</span>', 'ai');
+
+      try {
+        if (isImageRequest) {
+          loader.innerHTML = 'Generating 4K Salon Hairstyle Image...';
+          const res = await fetch('/generate-image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: text })
+          });
+          const data = await res.json();
+          if (data.url) {
+            loader.innerHTML = `<strong>Result:</strong><br><img class="hair-img" src="${data.url}" alt="Salon Style" loading="lazy">`;
+          } else {
+            loader.innerHTML = "Image generation me dikkat aayi. Phir se try karein.";
+          }
+        } else {
+          const res = await fetch('/ask-formulation', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: text })
+          });
+          const data = await res.json();
+          loader.innerHTML = data.reply ? data.reply.replace(/\\n/g, '<br>') : "Technical response receive nahi hua.";
         }
-
-        function quickSend(txt) {
-            document.getElementById('userInput').value = txt;
-            sendMsg();
-        }
-
-        async function sendMsg() {
-            const inp = document.getElementById('userInput');
-            const btn = document.getElementById('sendBtn');
-            const text = inp.value.trim();
-            if (!text) return;
-
-            const chatbox = document.getElementById('chatbox');
-            chatbox.innerHTML += `<div class="msg user">${text}</div>`;
-            inp.value = '';
-            btn.disabled = true;
-            chatbox.scrollTop = chatbox.scrollHeight;
-
-            const botMsg = document.createElement('div');
-            botMsg.className = 'msg bot';
-            botMsg.innerHTML = '<i>Soch raha hoon... ⏳</i>';
-            chatbox.appendChild(botMsg);
-            chatbox.scrollTop = chatbox.scrollHeight;
-
-            try {
-                const res = await fetch('/ask', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({prompt: text})
-                });
-                const data = await res.json();
-
-                if (data.type === 'image') {
-                    botMsg.innerHTML = `<div>${data.reply}</div><img class="bot-img" src="${data.image_url}" alt="Hairstyle photoshoot" loading="lazy">`;
-                } else {
-                    botMsg.innerHTML = data.reply.replace(/\\*\\*(.*?)\\*\\*/g, '<b>$1</b>').replace(/\\n/g, '<br>');
-                }
-            } catch (err) {
-                botMsg.innerText = 'Network issue. Kripya dubara send karein.';
-            }
-
-            btn.disabled = false;
-            chatbox.scrollTop = chatbox.scrollHeight;
-        }
-    </script>
+      } catch (err) {
+        loader.innerHTML = "Connection error. Ek baar fir send karein.";
+      }
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+  </script>
 </body>
 </html>
 """
 
-@app.route('/')
-def home():
-    return render_template_string(HTML_CODE)
+@app.route("/")
+def index():
+    return render_template_string(HTML_PAGE)
 
-@app.route('/ask', methods=['POST'])
-def ask():
-    user_prompt = request.json.get('prompt', '').strip()
+@app.route("/ask-formulation", methods=["POST"])
+def ask_formulation():
+    user_prompt = request.json.get("prompt", "")
     if not user_prompt:
-        return jsonify({"type": "text", "reply": "Kripya apna sawal likhiye."})
+        return jsonify({"reply": "Kuch sawal type karein."})
 
-    lower_p = user_prompt.lower()
-
-    if lower_p in ["hl", "hi", "hello", "hey", "kya bol rha hai", "kya bol rha hai bhai tu"]:
-        return jsonify({
-            "type": "text", 
-            "reply": "Haanji bhai! Main ekdum ready hoon. Client ke baal ke liye kya exact formula ya treatment chahiye, puchiye!"
-        })
-
-    if any(k in lower_p for k in ["photo", "image", "tasveer", "pic", "create"]):
-        clean = re.sub(r'(image create karo|photo banao|image banao|photo of|image of|photo:|tasveer|picture of|create karo|bana do|dikhao|banao)', '', user_prompt, flags=re.I).strip()
-        if not clean:
-            clean = "caramel balayage"
-
-        seed = random.randint(100, 999999)
-        safe_hair_prompt = f"portrait of a beautiful female model showing gorgeous {clean} hairstyle, professional salon hair coloring photoshoot, focus on hair texture and curls, studio hair lighting, award winning hairdressing, 8k resolution"
-        encoded = urllib.parse.quote(safe_hair_prompt)
-        img_url = f"https://image.pollinations.ai/prompt/{encoded}?seed={seed}&width=768&height=1024&nologo=true"
-        
-        return jsonify({
-            "type": "image",
-            "reply": f"Aapke liye hairstyle reference taiyar hai: <b>{clean.title()}</b>",
-            "image_url": img_url
-        })
-
+    # Primary Request (OpenAI model via POST)
     try:
-        url = "https://text.pollinations.ai/"
         payload = {
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": user_prompt}
             ],
-            "model": "openai"
+            "model": "openai",
+            "seed": random.randint(10, 99999)
         }
-        r = requests.post(url, json=payload, headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
-        if r.status_code == 200 and r.text.strip():
-            return jsonify({"type": "text", "reply": r.text.strip()})
+        res = requests.post("https://text.pollinations.ai/", json=payload, headers={"Content-Type": "application/json"}, timeout=30)
+        if res.status_code == 200 and res.text.strip():
+            return jsonify({"reply": res.text.strip()})
     except Exception:
         pass
 
-    return jsonify({"type": "text", "reply": "Server thoda busy tha, ek baar dubara Send button dabayein!"})
+    # Fallback 1: Mistral Model via POST
+    try:
+        payload["model"] = "mistral"
+        res = requests.post("https://text.pollinations.ai/", json=payload, headers={"Content-Type": "application/json"}, timeout=25)
+        if res.status_code == 200 and res.text.strip():
+            return jsonify({"reply": res.text.strip()})
+    except Exception:
+        pass
 
-if __name__ == '__main__':
+    # Fallback 2: URL Encoded Direct Stream
+    try:
+        safe_q = urllib.parse.quote(f"System: {SYSTEM_PROMPT}\nUser: {user_prompt}")
+        res = requests.get(f"https://text.pollinations.ai/{safe_q}", timeout=25)
+        if res.status_code == 200 and res.text.strip():
+            return jsonify({"reply": res.text.strip()})
+    except Exception:
+        pass
+
+    return jsonify({"reply": "Server busy hai, 5 second baad dobara Send karein."})
+
+@app.route("/generate-image", methods=["POST"])
+def gen_image():
+    user_prompt = request.json.get("prompt", "caramel balayage hair")
+    clean_prompt = f"professional female hair salon photography, beautiful hair model showing {user_prompt}, perfect glossy hair color, cinematic lighting, 8k resolution portrait"
+    safe_query = urllib.parse.quote(clean_prompt)
+    seed = random.randint(1, 999999)
+    img_url = f"https://image.pollinations.ai/prompt/{safe_query}?width=768&height=1024&seed={seed}&nologo=true"
+    return jsonify({"url": img_url})
+
+if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
-    app.run(host='0.0.0.0', port=port)
+    app.run(host="0.0.0.0", port=port)
