@@ -8,12 +8,12 @@ app = Flask(__name__)
 
 SYSTEM_PROMPT = """
 You are 'Hair Pro AI', an elite master salon educator and technical hair colorist/stylist.
-Tone & Rules:
+Strict Rules:
 - Direct, highly technical, professional salon formulation.
-- Absolutely NO pleasantries, NO greetings (no 'Namaste' or 'Bhai'). Directly start with the formula and technical reasoning.
-- Use professional salon vocabulary: Sections, Strands, Parting, Foils, Weaves, Pre-lighten, Undercoat, Level, Developer (10/20/30/40 Vol), Mixing Ratio.
-- NEVER use nonsensical literal translations like 'taang' for hair strands.
-- When formulating: Clearly specify Target Level, Underlying Pigment/Neutralization, Base Formula, Developer Volume, Ratio, and Processing Time.
+- Absolutely NO pleasantries, NO greetings like 'Namaste' or 'Bhai'. Directly give formulas and technical steps.
+- Always use professional salon vocabulary: Sections, Strands, Parting, Foils, Weaves, Pre-lighten, Undercoat, Level, Developer (10/20/30/40 Vol), Mixing Ratio.
+- NEVER translate hair strands literally as 'taang'.
+- When formulating: Clearly specify Target Level, Undercoat neutralization, Developer Vol, Ratio, and Processing Time.
 """
 
 HTML_PAGE = """<!DOCTYPE html>
@@ -54,7 +54,7 @@ HTML_PAGE = """<!DOCTYPE html>
   </header>
 
   <div id="chat-container">
-    <div class="msg ai-msg"><strong>Hair Pro AI Active.</strong><br>Color formulation, chemical treatments (Botox, Keratin, Nanoplastia), haircuts & salon HD imaging ready. Direct technical sawal puchiye!</div>
+    <div class="msg ai-msg"><strong>Hair Pro AI Active.</strong><br>Salon formulation, haircuts, chemical treatments aur 4K hair images ready. Direct apna technical sawaal puchiye!</div>
   </div>
 
   <div id="controls">
@@ -62,7 +62,7 @@ HTML_PAGE = """<!DOCTYPE html>
       <div class="pill" onclick="sendQuick('Base 5 se level 8 Balayage caramel formula do')">🎨 Balayage</div>
       <div class="pill" onclick="sendQuick('100% Grey Coverage formula for 6 level base')">👵 Grey Coverage</div>
       <div class="pill" onclick="sendQuick('Botox vs Nanoplastia comparison aur step by step procedure')">🧪 Chemical Treatment</div>
-      <div class="pill" onclick="generateHairPhoto('ash blonde balayage waves professional salon')">📸 Generate Photo</div>
+      <div class="pill" onclick="generateHairPhoto('caramel blonde balayage waves hairstyle professional salon')">📸 Generate Photo</div>
     </div>
     <div class="input-row">
       <input type="text" id="user-input" placeholder="Formulation ya sawal likhein..." autocomplete="off">
@@ -105,34 +105,48 @@ HTML_PAGE = """<!DOCTYPE html>
       appendMsg(text, 'user');
       inputField.value = '';
 
-      const loader = appendMsg('<span class="loading-dots">Master Colorist Thinking...</span>', 'ai');
+      const loader = appendMsg('<span class="loading-dots">Master Colorist Formulating...</span>', 'ai');
 
-      try {
-        if (isImageRequest) {
-          loader.innerHTML = 'Generating 4K Salon Hairstyle Image...';
-          const res = await fetch('/generate-image', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ prompt: text })
-          });
-          const data = await res.json();
-          if (data.url) {
-            loader.innerHTML = `<strong>Result:</strong><br><img class="hair-img" src="${data.url}" alt="Salon Style" loading="lazy">`;
-          } else {
-            loader.innerHTML = "Image generation me dikkat aayi. Phir se try karein.";
-          }
-        } else {
-          const res = await fetch('/ask-formulation', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ prompt: text })
-          });
-          const data = await res.json();
-          loader.innerHTML = data.reply ? data.reply.replace(/\\n/g, '<br>') : "Technical response receive nahi hua.";
-        }
-      } catch (err) {
-        loader.innerHTML = "Connection error. Ek baar fir send karein.";
+      if (isImageRequest) {
+        loader.innerHTML = 'Generating 4K Salon Hairstyle Image...';
+        const cleanPrompt = encodeURIComponent('professional female hair salon model showing ' + text + ', 8k resolution, cinematic lighting');
+        const seed = Math.floor(Math.random() * 999999);
+        const imgUrl = `https://image.pollinations.ai/prompt/${cleanPrompt}?width=768&height=1024&seed=${seed}&nologo=true`;
+        loader.innerHTML = `<strong>Result:</strong><br><img class="hair-img" src="${imgUrl}" alt="Salon Style" loading="lazy">`;
+        chatBox.scrollTop = chatBox.scrollHeight;
+        return;
       }
+
+      // 1. Pehle Direct Server ko Call Karein
+      try {
+        const res = await fetch('/ask-formulation', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt: text })
+        });
+        const data = await res.json();
+        if (data.reply && !data.reply.includes("Server busy")) {
+          loader.innerHTML = data.reply.replace(/\\n/g, '<br>');
+          chatBox.scrollTop = chatBox.scrollHeight;
+          return;
+        }
+      } catch (err) {}
+
+      // 2. Direct Mobile Backup (Cloudflare Bypass)
+      try {
+        const directUrl = 'https://text.pollinations.ai/' + encodeURIComponent(
+          "System: Elite master salon colorist. No greetings, direct technical formula, English salon terms (sections, strands, foils, developer vol).\nQuestion: " + text
+        );
+        const backupRes = await fetch(directUrl);
+        const replyText = await backupRes.text();
+        if (replyText && replyText.trim().length > 10) {
+          loader.innerHTML = replyText.trim().replace(/\\n/g, '<br>');
+          chatBox.scrollTop = chatBox.scrollHeight;
+          return;
+        }
+      } catch (err) {}
+
+      loader.innerHTML = "Network connection slow hai. Kripya dobara Send karein.";
       chatBox.scrollTop = chatBox.scrollHeight;
     }
   </script>
@@ -148,9 +162,13 @@ def index():
 def ask_formulation():
     user_prompt = request.json.get("prompt", "")
     if not user_prompt:
-        return jsonify({"reply": "Kuch sawal type karein."})
+        return jsonify({"reply": "Kuch sawaal type karein."})
 
-    # Primary Request (OpenAI model via POST)
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    }
+
     try:
         payload = {
             "messages": [
@@ -160,40 +178,21 @@ def ask_formulation():
             "model": "openai",
             "seed": random.randint(10, 99999)
         }
-        res = requests.post("https://text.pollinations.ai/", json=payload, headers={"Content-Type": "application/json"}, timeout=30)
+        res = requests.post("https://text.pollinations.ai/", json=payload, headers=headers, timeout=25)
         if res.status_code == 200 and res.text.strip():
             return jsonify({"reply": res.text.strip()})
     except Exception:
         pass
 
-    # Fallback 1: Mistral Model via POST
     try:
-        payload["model"] = "mistral"
-        res = requests.post("https://text.pollinations.ai/", json=payload, headers={"Content-Type": "application/json"}, timeout=25)
+        safe_q = urllib.parse.quote(f"System: {SYSTEM_PROMPT}\nUser Question: {user_prompt}")
+        res = requests.get(f"https://text.pollinations.ai/{safe_q}?model=mistral", headers=headers, timeout=25)
         if res.status_code == 200 and res.text.strip():
             return jsonify({"reply": res.text.strip()})
     except Exception:
         pass
 
-    # Fallback 2: URL Encoded Direct Stream
-    try:
-        safe_q = urllib.parse.quote(f"System: {SYSTEM_PROMPT}\nUser: {user_prompt}")
-        res = requests.get(f"https://text.pollinations.ai/{safe_q}", timeout=25)
-        if res.status_code == 200 and res.text.strip():
-            return jsonify({"reply": res.text.strip()})
-    except Exception:
-        pass
-
-    return jsonify({"reply": "Server busy hai, 5 second baad dobara Send karein."})
-
-@app.route("/generate-image", methods=["POST"])
-def gen_image():
-    user_prompt = request.json.get("prompt", "caramel balayage hair")
-    clean_prompt = f"professional female hair salon photography, beautiful hair model showing {user_prompt}, perfect glossy hair color, cinematic lighting, 8k resolution portrait"
-    safe_query = urllib.parse.quote(clean_prompt)
-    seed = random.randint(1, 999999)
-    img_url = f"https://image.pollinations.ai/prompt/{safe_query}?width=768&height=1024&seed={seed}&nologo=true"
-    return jsonify({"url": img_url})
+    return jsonify({"reply": "Server busy"})
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
