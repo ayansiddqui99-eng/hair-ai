@@ -1,370 +1,658 @@
 import os
-import random
-import urllib.parse
+import json
 import requests
 from flask import Flask, request, jsonify, render_template_string
 
 app = Flask(__name__)
 
-SYSTEM_PROMPT = """
-You are 'NANO HAIR AI - CYBERNETIC SALON MASTER v5.2', an elite technical hair colorist and formulation engine.
-CRITICAL PROTOCOLS:
-- Provide DIRECT, HIGH-PRECISION TECHNICAL FORMULAS ONLY.
-- Absolutely ZERO pleasantries, NO greetings (never say 'Namaste', 'Hello', or 'Bhai').
-- Always use professional English salon terms: Base Level, Target Level, Undertone Neutralization, Developer Volume (10/20/30/40 Vol), Mixing Ratio (1:1, 1:1.5, 1:2), Sections, Foils, Weaves, Pre-lighten, Porosity.
-- Format all responses with clear, technical, step-by-step bullet points.
+# System Prompt for Hair Artist AI
+SALON_SYSTEM_PROMPT = """
+You are "HAIR ARTIST AI" - an elite, next-generation Cybernetic Hair Colorist & Salon Educator.
+You assist professional hairstylists and colorists worldwide with accurate technical formulations.
+
+TECHNICAL SALON RULES YOU MUST FOLLOW:
+1. Use strict salon terminology:
+   - Hair Levels: 1 (Black) to 10 (Lightest Platinum Blonde).
+   - Undertones/Undercoats: Red (1-4), Red-Orange (5), Orange (6), Yellow-Orange (7), Yellow (8), Pale Yellow (9-10).
+   - Developers: 10 Vol (3%), 20 Vol (6%), 30 Vol (9%), 40 Vol (12%).
+   - Ratios: 1:1, 1:1.5, or 1:2.
+   - Terms: Pre-lighten, developer, undercoat, deposit, lift, toning, foils, weaves, slices, porosity, elasticity.
+   - Chemical Services: Botox, Keratin, Nanoplastia, Cysteine, Bond Builders (Plex).
+2. For Color Formulas, always provide:
+   - Target Shade & Base Level
+   - Exact Formula (e.g., 7.17 + 9.11)
+   - Mixing Ratio & Developer Volume
+   - Processing Time (e.g., 30-40 min)
+   - Professional Pro Tip (strand test, neutralizer, bond protection)
+3. Language: Clear Hinglish / English suited for modern salon artists. Crisp, robotic, confident, and professional. Never make nonsensical translations (e.g., do not translate strands into 'taang').
 """
 
-HTML_PAGE = """<!DOCTYPE html>
+def query_gemini(user_message):
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return "⚠️ Gemini API Key Render me nahi mili. Kripya Render Dashboard -> Environment me 'GEMINI_API_KEY' set karein."
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={api_key}"
+    
+    payload = {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {"text": f"{SALON_SYSTEM_PROMPT}\n\nClient/Stylist Query: {user_message}"}
+                ]
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.65,
+            "maxOutputTokens": 850
+        }
+    }
+
+    try:
+        response = requests.post(url, json=payload, headers={"Content-Type": "application/json"}, timeout=25)
+        if response.status_code == 200:
+            data = response.json()
+            candidates = data.get("candidates", [])
+            if candidates:
+                text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+                return text.strip()
+            return "AI response empty mila. Kripya query dobara bhejein."
+        elif response.status_code == 400:
+            return f"⚠️ API Key Error (400): Kripya check karein ki key sahi 'AIzaSy...' format me hai ya nahi."
+        elif response.status_code == 429:
+            return "⚠️ Gemini Free Quota temporarily full hai. 30 seconds baad dobara try karein."
+        else:
+            return f"Server Error ({response.status_code}): {response.text[:120]}"
+    except requests.exceptions.Timeout:
+        return "⚠️ Request timeout ho gayi. Connection check karke dobara try karein."
+    except Exception as e:
+        return f"⚠️ Connection error: {str(e)}"
+
+HTML_TEMPLATE = """
+<!DOCTYPE html>
 <html lang="en" translate="no" class="notranslate">
 <head>
-  <meta charset="UTF-8">
-  <meta name="google" content="notranslate">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>NANO HAIR AI // CYBERNETIC STUDIO</title>
-  <style>
-    :root {
-      --bg-dark: #040711;
-      --bg-panel: rgba(8, 16, 32, 0.75);
-      --neon-cyan: #00f2fe;
-      --neon-blue: #4facfe;
-      --neon-purple: #7f00ff;
-      --cyber-glow: 0 0 15px rgba(0, 242, 254, 0.4);
-      --glass-border: 1px solid rgba(0, 242, 254, 0.22);
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
-    body { background: radial-gradient(circle at 50% 10%, #0d1b38 0%, #040711 75%); color: #e2e8f0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
-    
-    /* Futuristic Grid Lines Overlay */
-    body::before {
-      content: "";
-      position: absolute;
-      top: 0; left: 0; right: 0; bottom: 0;
-      background: linear-gradient(rgba(0, 242, 254, 0.03) 1px, transparent 1px),
-                  linear-gradient(90deg, rgba(0, 242, 254, 0.03) 1px, transparent 1px);
-      background-size: 28px 28px;
-      pointer-events: none;
-      z-index: 0;
-    }
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="google" content="notranslate">
+    <title>Hair Artist AI | Pro Intelligence</title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-dark: #030712;
+            --card-bg: rgba(11, 20, 44, 0.72);
+            --card-border: rgba(0, 240, 255, 0.22);
+            --neon-cyan: #00f0ff;
+            --neon-purple: #b5179e;
+            --neon-blue: #3a86ff;
+            --text-main: #f1f5f9;
+            --text-muted: #94a3b8;
+            --glow-cyan: 0 0 20px rgba(0, 240, 255, 0.28);
+            --glow-purple: 0 0 25px rgba(181, 23, 158, 0.35);
+        }
 
-    header {
-      position: relative;
-      z-index: 10;
-      background: rgba(6, 12, 24, 0.85);
-      backdrop-filter: blur(12px);
-      border-bottom: var(--glass-border);
-      padding: 10px 16px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.5);
-    }
-    .header-left { display: flex; align-items: center; gap: 10px; }
-    .status-orb-mini { width: 10px; height: 10px; border-radius: 50%; background: var(--neon-cyan); box-shadow: 0 0 10px var(--neon-cyan); animation: pulse 1.8s infinite; }
-    .logo-text { font-size: 1.05rem; font-weight: 900; letter-spacing: 1.5px; background: linear-gradient(90deg, #fff, var(--neon-cyan)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-    .cyber-badge { font-size: 0.62rem; color: var(--neon-cyan); border: 1px solid var(--neon-cyan); padding: 3px 8px; border-radius: 8px; text-transform: uppercase; letter-spacing: 1px; background: rgba(0, 242, 254, 0.08); font-weight: 700; }
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+        }
 
-    /* Top Futuristic Nano Robot Avatar */
-    .nano-companion-card {
-      position: relative;
-      z-index: 5;
-      margin: 12px 16px 0;
-      padding: 12px 14px;
-      background: linear-gradient(135deg, rgba(14, 28, 54, 0.7), rgba(6, 14, 30, 0.85));
-      backdrop-filter: blur(16px);
-      border: var(--glass-border);
-      border-radius: 18px;
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      box-shadow: 0 8px 32px rgba(0, 242, 254, 0.15);
-    }
-    .nano-core-container { position: relative; width: 54px; height: 54px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
-    .nano-orb {
-      width: 42px; height: 42px; border-radius: 50%;
-      background: radial-gradient(circle at 35% 35%, #fff 0%, var(--neon-cyan) 30%, var(--neon-purple) 75%, #050b1a 100%);
-      box-shadow: 0 0 20px var(--neon-cyan), inset 0 0 10px rgba(255,255,255,0.8);
-      animation: floatOrb 3s ease-in-out infinite alternate;
-    }
-    .nano-ring {
-      position: absolute; width: 52px; height: 52px; border-radius: 50%;
-      border: 1.5px dashed rgba(0, 242, 254, 0.6);
-      animation: rotateRing 8s linear infinite;
-    }
-    .nano-details h3 { font-size: 0.88rem; font-weight: 800; color: #fff; letter-spacing: 0.5px; display: flex; align-items: center; gap: 6px; }
-    .nano-details p { font-size: 0.72rem; color: #8ba2c4; margin-top: 2px; font-family: monospace; }
+        body {
+            background: radial-gradient(circle at 50% 0%, #0d1b3e 0%, #030712 60%);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            overflow-x: hidden;
+        }
 
-    /* Chat Container */
-    #chat-container {
-      position: relative;
-      z-index: 5;
-      flex: 1;
-      overflow-y: auto;
-      padding: 14px 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      -webkit-overflow-scrolling: touch;
-    }
-    .msg {
-      max-width: 88%;
-      padding: 12px 16px;
-      border-radius: 16px;
-      line-height: 1.5;
-      font-size: 0.92rem;
-      word-break: break-word;
-      white-space: pre-wrap;
-      position: relative;
-    }
-    .user-msg {
-      background: linear-gradient(135deg, var(--neon-blue), var(--neon-purple));
-      color: #fff;
-      align-self: flex-end;
-      border-bottom-right-radius: 2px;
-      font-weight: 600;
-      box-shadow: 0 4px 18px rgba(79, 172, 254, 0.35);
-    }
-    .ai-msg {
-      background: rgba(10, 20, 38, 0.85);
-      border: 1px solid rgba(0, 242, 254, 0.25);
-      backdrop-filter: blur(10px);
-      color: #d8e4f5;
-      align-self: flex-start;
-      border-bottom-left-radius: 2px;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.4);
-    }
-    .ai-msg strong { color: var(--neon-cyan); }
-    .hair-img-box { margin-top: 10px; border-radius: 12px; overflow: hidden; border: 1px solid var(--neon-cyan); box-shadow: var(--cyber-glow); }
-    .hair-img { width: 100%; display: block; border-radius: 12px; }
+        .app-shell {
+            width: 100%;
+            max-width: 440px;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            padding-bottom: 85px;
+            background: rgba(3, 7, 18, 0.95);
+            box-shadow: 0 0 40px rgba(0, 240, 255, 0.08);
+        }
 
-    /* Controls & Quick Bar */
-    #controls {
-      position: relative;
-      z-index: 10;
-      background: rgba(6, 12, 24, 0.92);
-      backdrop-filter: blur(16px);
-      border-top: var(--glass-border);
-      padding: 10px 14px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .quick-bar { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
-    .quick-bar::-webkit-scrollbar { display: none; }
-    .pill {
-      background: rgba(13, 27, 52, 0.8);
-      color: #9cb5d9;
-      border: 1px solid rgba(0, 242, 254, 0.2);
-      border-radius: 14px;
-      padding: 6px 12px;
-      font-size: 0.74rem;
-      white-space: nowrap;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      transition: all 0.2s ease;
-    }
-    .pill:active { background: var(--neon-cyan); color: #040711; font-weight: bold; transform: scale(0.96); }
+        /* Top Header */
+        .app-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 16px 20px;
+            position: sticky;
+            top: 0;
+            z-index: 50;
+            backdrop-filter: blur(16px);
+            background: rgba(3, 7, 18, 0.85);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        }
 
-    .input-row { display: flex; gap: 8px; align-items: center; }
-    #user-input {
-      flex: 1;
-      background: rgba(10, 20, 38, 0.9);
-      border: 1px solid rgba(0, 242, 254, 0.3);
-      border-radius: 24px;
-      color: #fff;
-      padding: 12px 18px;
-      font-size: 0.94rem;
-      outline: none;
-      box-shadow: inset 0 0 10px rgba(0,0,0,0.5);
-    }
-    #user-input:focus { border-color: var(--neon-cyan); box-shadow: 0 0 12px rgba(0, 242, 254, 0.35); }
-    
-    .btn {
-      background: linear-gradient(135deg, var(--neon-cyan), var(--neon-blue));
-      border: none;
-      border-radius: 22px;
-      padding: 12px 18px;
-      color: #040711;
-      font-weight: 800;
-      cursor: pointer;
-      font-size: 0.9rem;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 0 15px rgba(0, 242, 254, 0.4);
-    }
-    .btn:active { transform: scale(0.95); opacity: 0.85; }
-    .btn-img {
-      background: rgba(14, 28, 54, 0.9);
-      color: var(--neon-cyan);
-      border: 1px solid var(--neon-cyan);
-      padding: 12px 14px;
-      box-shadow: none;
-    }
-    .loading-pulse { color: var(--neon-cyan); font-weight: bold; animation: pulse 1s infinite alternate; font-family: monospace; }
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
 
-    @keyframes pulse { 0% { opacity: 0.4; } 100% { opacity: 1; } }
-    @keyframes floatOrb { 0% { transform: translateY(0) scale(0.96); } 100% { transform: translateY(-3px) scale(1.04); } }
-    @keyframes rotateRing { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-  </style>
+        .menu-btn {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: var(--text-main);
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 4px;
+            cursor: pointer;
+        }
+
+        .menu-btn span {
+            width: 18px;
+            height: 2px;
+            background: var(--neon-cyan);
+            border-radius: 2px;
+        }
+
+        .brand-title {
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 17px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .brand-title span:first-child {
+            color: #fff;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .brand-title span:last-child {
+            font-size: 10px;
+            color: var(--neon-cyan);
+            font-weight: 500;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+
+        .pro-badge {
+            background: linear-gradient(135deg, rgba(255, 215, 0, 0.15), rgba(255, 170, 0, 0.25));
+            border: 1px solid rgba(255, 215, 0, 0.5);
+            color: #ffd700;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 5px 10px;
+            border-radius: 20px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        /* Views */
+        .view-content {
+            padding: 16px 20px;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .view-panel {
+            display: none;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .view-panel.active {
+            display: flex;
+        }
+
+        /* Hero Card with Cyber Avatar */
+        .hero-banner {
+            position: relative;
+            background: linear-gradient(145deg, rgba(16, 29, 66, 0.8), rgba(7, 12, 30, 0.95));
+            border: 1px solid var(--card-border);
+            border-radius: 22px;
+            padding: 22px;
+            overflow: hidden;
+            box-shadow: var(--glow-cyan);
+        }
+
+        .hero-banner::before {
+            content: '';
+            position: absolute;
+            top: -40%;
+            right: -20%;
+            width: 220px;
+            height: 220px;
+            background: radial-gradient(circle, rgba(181, 23, 158, 0.35) 0%, transparent 70%);
+            border-radius: 50%;
+            pointer-events: none;
+        }
+
+        .hero-content {
+            position: relative;
+            z-index: 2;
+            max-width: 65%;
+        }
+
+        .hero-subtitle {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: var(--neon-cyan);
+            font-weight: 700;
+            margin-bottom: 6px;
+        }
+
+        .hero-title {
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 20px;
+            font-weight: 700;
+            line-height: 1.25;
+            color: #ffffff;
+            margin-bottom: 12px;
+        }
+
+        .hero-avatar {
+            position: absolute;
+            right: 8px;
+            bottom: 0px;
+            width: 125px;
+            height: 155px;
+            pointer-events: none;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+        }
+
+        .hero-avatar svg {
+            width: 100%;
+            height: 100%;
+            filter: drop-shadow(0 0 15px rgba(0, 240, 255, 0.45));
+        }
+
+        /* Ask Bar Quick input */
+        .quick-ask-box {
+            display: flex;
+            align-items: center;
+            background: rgba(13, 22, 48, 0.9);
+            border: 1px solid rgba(0, 240, 255, 0.3);
+            border-radius: 16px;
+            padding: 6px 8px 6px 16px;
+            gap: 10px;
+            box-shadow: inset 0 0 15px rgba(0, 240, 255, 0.05);
+        }
+
+        .quick-ask-box input {
+            flex: 1;
+            background: transparent;
+            border: none;
+            outline: none;
+            color: #fff;
+            font-size: 14px;
+        }
+
+        .quick-ask-box input::placeholder {
+            color: var(--text-muted);
+            font-size: 13px;
+        }
+
+        .ask-submit-btn {
+            background: linear-gradient(135deg, var(--neon-cyan), var(--neon-blue));
+            border: none;
+            color: #030712;
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-weight: bold;
+            box-shadow: var(--glow-cyan);
+            transition: transform 0.15s ease;
+        }
+
+        .ask-submit-btn:active {
+            transform: scale(0.92);
+        }
+
+        /* 6 Pro Tools Grid */
+        .tools-section-title {
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: 4px;
+        }
+
+        .tools-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+        }
+
+        .tool-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 18px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            position: relative;
+            overflow: hidden;
+            backdrop-filter: blur(10px);
+        }
+
+        .tool-card:active {
+            transform: scale(0.96);
+            border-color: var(--neon-cyan);
+        }
+
+        .tool-icon {
+            width: 42px;
+            height: 42px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+        }
+
+        .tool-card:nth-child(1) .tool-icon { background: rgba(0, 240, 255, 0.15); color: var(--neon-cyan); }
+        .tool-card:nth-child(2) .tool-icon { background: rgba(181, 23, 158, 0.15); color: #e056fd; }
+        .tool-card:nth-child(3) .tool-icon { background: rgba(58, 134, 255, 0.15); color: #68b0ff; }
+        .tool-card:nth-child(4) .tool-icon { background: rgba(255, 0, 110, 0.15); color: #ff3385; }
+        .tool-card:nth-child(5) .tool-icon { background: rgba(0, 245, 160, 0.15); color: #00f5a0; }
+        .tool-card:nth-child(6) .tool-icon { background: rgba(255, 190, 11, 0.15); color: #ffbe0b; }
+
+        .tool-name {
+            font-size: 14px;
+            font-weight: 700;
+            color: #fff;
+        }
+
+        .tool-desc {
+            font-size: 11px;
+            color: var(--text-muted);
+            line-height: 1.3;
+        }
+
+        /* Chat View */
+        .chat-container {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            flex: 1;
+            min-height: 380px;
+            max-height: 520px;
+            overflow-y: auto;
+            padding-right: 4px;
+        }
+
+        .chat-bubble {
+            padding: 14px 16px;
+            border-radius: 18px;
+            font-size: 14px;
+            line-height: 1.5;
+            max-width: 92%;
+            animation: fadeIn 0.25s ease forwards;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .user-bubble {
+            align-self: flex-end;
+            background: linear-gradient(135deg, #1e3a8a, #2563eb);
+            color: #fff;
+            border-bottom-right-radius: 4px;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+        }
+
+        .ai-bubble {
+            align-self: flex-start;
+            background: rgba(11, 20, 44, 0.85);
+            border: 1px solid var(--card-border);
+            color: #e2e8f0;
+            border-bottom-left-radius: 4px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+        }
+
+        .ai-bubble strong {
+            color: var(--neon-cyan);
+        }
+
+        /* Chat Input Bar */
+        .chat-input-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(11, 20, 44, 0.95);
+            border: 1px solid rgba(0, 240, 255, 0.3);
+            border-radius: 18px;
+            padding: 8px 10px;
+            margin-top: 10px;
+        }
+
+        .chat-input-bar textarea {
+            flex: 1;
+            background: transparent;
+            border: none;
+            outline: none;
+            color: #fff;
+            font-size: 14px;
+            resize: none;
+            max-height: 80px;
+            min-height: 24px;
+        }
+
+        .send-action-btn {
+            background: linear-gradient(135deg, var(--neon-cyan), #0284c7);
+            border: none;
+            color: #020617;
+            padding: 10px 16px;
+            border-radius: 12px;
+            font-weight: 700;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+            box-shadow: var(--glow-cyan);
+        }
+
+        .send-action-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        /* Hair Analysis Screen Specimen */
+        .analysis-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 20px;
+            padding: 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .metric-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .metric-label {
+            font-size: 13px;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .metric-value {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--neon-cyan);
+        }
+
+        /* Formula Card Inside Chat/Studio */
+        .formula-card {
+            background: rgba(15, 23, 42, 0.95);
+            border: 1px solid rgba(0, 240, 255, 0.4);
+            border-radius: 16px;
+            padding: 14px;
+            margin-top: 10px;
+            box-shadow: inset 0 0 15px rgba(0, 240, 255, 0.08);
+        }
+
+        .formula-title {
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--neon-cyan);
+            font-weight: 700;
+            margin-bottom: 8px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .formula-main {
+            font-size: 17px;
+            font-weight: 800;
+            color: #fff;
+            letter-spacing: 0.5px;
+            margin-bottom: 6px;
+        }
+
+        .save-btn {
+            background: transparent;
+            border: 1px solid rgba(0, 240, 255, 0.3);
+            color: var(--neon-cyan);
+            border-radius: 10px;
+            padding: 8px 12px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            width: 100%;
+            margin-top: 10px;
+        }
+
+        /* Bottom Nav Bar */
+        .bottom-nav {
+            position: fixed;
+            bottom: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 100%;
+            max-width: 440px;
+            background: rgba(3, 7, 18, 0.92);
+            backdrop-filter: blur(20px);
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            padding: 10px 12px 14px 12px;
+            z-index: 60;
+        }
+
+        .nav-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            color: var(--text-muted);
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            font-size: 11px;
+            font-weight: 600;
+            transition: color 0.15s ease;
+        }
+
+        .nav-item svg {
+            width: 22px;
+            height: 22px;
+            stroke-width: 2;
+        }
+
+        .nav-item.active {
+            color: var(--neon-cyan);
+        }
+
+        .nav-center-btn {
+            background: linear-gradient(135deg, var(--neon-cyan), var(--neon-purple));
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            box-shadow: var(--glow-cyan);
+            margin-top: -16px;
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            cursor: pointer;
+        }
+
+        /* Modal / Toast Notification */
+        .toast {
+            position: fixed;
+            top: 75px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 240, 255, 0.9);
+            color: #030712;
+            font-weight: 700;
+            font-size: 12px;
+            padding: 8px 16px;
+            border-radius: 20px;
+            box-shadow: var(--glow-cyan);
+            z-index: 100;
+            display: none;
+        }
+    </style>
 </head>
 <body>
-  <header>
-    <div class="header-left">
-      <div class="status-orb-mini"></div>
-      <div class="logo-text">NANO HAIR AI</div>
-    </div>
-    <div class="cyber-badge">PRO MATRIX 5.2</div>
-  </header>
 
-  <div class="nano-companion-card">
-    <div class="nano-core-container">
-      <div class="nano-ring"></div>
-      <div class="nano-orb"></div>
-    </div>
-    <div class="nano-details">
-      <h3>⚡ Neural Salon Companion</h3>
-      <p>SYSTEM: ONLINE // 0ms LATENCY</p>
-    </div>
-  </div>
+<div class="app-shell">
+    <div id="toast" class="toast">Formula Saved in History!</div>
 
-  <div id="chat-container">
-    <div class="msg ai-msg"><strong>[QUANTUM ENGINE INITIALIZED]</strong><br>Formulation protocols, chemical treatments (Botox, Keratin, Cysteine) & 4K holographic salon visualizer ready. Input client hair specifications!</div>
-  </div>
-
-  <div id="controls">
-    <div class="quick-bar">
-      <div class="pill" onclick="sendQuick('Base 5 to Level 8 Caramel Balayage formula')">🧬 Balayage Matrix</div>
-      <div class="pill" onclick="sendQuick('100% Grey Coverage formula for 6 level base')">⚡ 100% Grey Fix</div>
-      <div class="pill" onclick="sendQuick('Botox vs Nanoplastia molecular difference and step by step guide')">🧪 Chemical Treatment</div>
-      <div class="pill" onclick="generateHairPhoto('honey blonde balayage waves professional salon')">👁️ 4K Hologram</div>
-    </div>
-    <div class="input-row">
-      <input type="text" id="user-input" placeholder="Type hair formula, treatment, haircut query..." autocomplete="off">
-      <button type="button" class="btn btn-img" id="img-btn" title="Generate Image">📷</button>
-      <button type="button" class="btn" id="send-btn">Send ⚡</button>
-    </div>
-  </div>
-
-  <script>
-    const chatBox = document.getElementById('chat-container');
-    const inputField = document.getElementById('user-input');
-    const sendBtn = document.getElementById('send-btn');
-    const imgBtn = document.getElementById('img-btn');
-
-    function appendMsg(text, sender) {
-      const div = document.createElement('div');
-      div.className = 'msg ' + (sender === 'user' ? 'user-msg' : 'ai-msg');
-      div.innerHTML = text;
-      chatBox.appendChild(div);
-      chatBox.scrollTop = chatBox.scrollHeight;
-      return div;
-    }
-
-    function sendQuick(txt) {
-      inputField.value = txt;
-      triggerSubmit(false);
-    }
-
-    function generateHairPhoto(prompt) {
-      inputField.value = prompt;
-      triggerSubmit(true);
-    }
-
-    async function triggerSubmit(isImage) {
-      const text = inputField.value.trim();
-      if (!text) return;
-
-      appendMsg(text, 'user');
-      inputField.value = '';
-
-      const loader = appendMsg('<span class="loading-pulse">⚡ NANO PROCESSOR CALCULATING...</span>', 'ai');
-
-      if (isImage) {
-        loader.innerHTML = 'Rendering 4K Salon Cybernetic Visual...';
-        const cleanPrompt = encodeURIComponent('professional female hair salon photography, beautiful hair model showing ' + text + ', 8k resolution, cinematic lighting, ultra glossy');
-        const seed = Math.floor(Math.random() * 999999);
-        const imgUrl = 'https://image.pollinations.ai/prompt/' + cleanPrompt + '?width=768&height=1024&seed=' + seed + '&nologo=true';
-        loader.innerHTML = '<strong>[4K HOLOGRAM RENDER COMPLETE]</strong><div class="hair-img-box"><img class="hair-img" src="' + imgUrl + '" alt="Salon Hairstyle" loading="lazy"></div>';
-        chatBox.scrollTop = chatBox.scrollHeight;
-        return;
-      }
-
-      try {
-        const res = await fetch('/ask-ai', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt: text })
-        });
-        const data = await res.json();
-        loader.innerHTML = data.reply.replace(/\\n/g, '<br>');
-      } catch (err) {
-        loader.innerHTML = "Connection re-routed. Please tap Send again.";
-      }
-      chatBox.scrollTop = chatBox.scrollHeight;
-    }
-
-    sendBtn.addEventListener('click', () => triggerSubmit(false));
-    imgBtn.addEventListener('click', () => triggerSubmit(true));
-    inputField.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') triggerSubmit(false);
-    });
-  </script>
-</body>
-</html>
-"""
-
-@app.route("/")
-def index():
-    return render_template_string(HTML_PAGE)
-
-@app.route("/ask-ai", methods=["POST"])
-def ask_ai():
-    user_prompt = request.json.get("prompt", "")
-    if not user_prompt:
-        return jsonify({"reply": "Input parameter required."})
-
-    headers = {"User-Agent": "Mozilla/5.0"}
-    
-    # Cascade Engine 1: OpenAI
-    try:
-        url = "https://text.pollinations.ai/"
-        payload = {
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": user_prompt}
-            ],
-            "model": "openai",
-            "seed": random.randint(1, 9999)
-        }
-        r = requests.post(url, json=payload, headers=headers, timeout=12)
-        if r.status_code == 200 and len(r.text.strip()) > 10:
-            return jsonify({"reply": r.text.strip()})
-    except Exception:
-        pass
-
-    # Cascade Engine 2: DeepSeek
-    try:
-        payload["model"] = "deepseek"
-        r = requests.post(url, json=payload, headers=headers, timeout=12)
-        if r.status_code == 200 and len(r.text.strip()) > 10:
-            return jsonify({"reply": r.text.strip()})
-    except Exception:
-        pass
-
-    # Cascade Engine 3: Mistral
-    try:
-        clean_q = requests.utils.quote(f"System: Master Salon Hair Stylist. English salon terms only. Direct formula. Question: {user_prompt}")
-        r = requests.get(f"https://text.pollinations.ai/{clean_q}?model=mistral", headers=headers, timeout=12)
-        if r.status_code == 200 and len(r.text.strip()) > 10:
-            return jsonify({"reply": r.text.strip()})
-    except Exception:
-        pass
-
-    return jsonify({"reply": "Processing latency high. Please tap Send once more."})
-
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port)
+    <!-- Header -->
+    <header class="app-header">
+        <div class="header-left">
+            <button class="menu-btn" onclick="switchView('tools')">
+                <span></span>
+                <span></s
